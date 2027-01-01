@@ -1,0 +1,52 @@
+# Orbit Viewer
+
+A Windows desktop app that shows a realistic 3D Earth with every active satellite around it, placed using live data from [CelesTrak](https://celestrak.org).
+
+## What it does
+
+- **Live positions** of all active satellites, moving in real time.
+- **Filters** by purpose (Starlink, navigation, weather and so on), by orbit height, or only those above your horizon now.
+- **Search** by name or catalogue number. Selecting a satellite shows its altitude, speed, orbit, owner and launch, and draws its orbit, its path over the ground (dashed) and the area that can see it (circle).
+- **Time controls**: pause, rewind, speed up, or click the clock to jump to any date.
+- **Passes over your location** for the next 7 days, with a sky chart, and whether the satellite would be sunlit in a dark sky.
+
+Drag to turn the globe and scroll to zoom. `Space` pauses, `/` jumps to search, `F11` is full screen.
+
+## Run it from source
+
+Install [Node.js](https://nodejs.org) 22 or newer, then in this folder:
+
+```
+npm install
+npm start
+```
+
+## Build the Windows installer
+
+```
+npm run dist
+```
+
+The installer appears in `release/`. It isn't code-signed, so Windows SmartScreen will warn the first time it runs: choose **More info**, then **Run anyway**.
+
+## Good to know
+
+- Satellite data is saved on your computer, so the app opens without internet using the last download. The very first run needs internet.
+- CelesTrak updates every two hours and blocks programs that download more often, so the app doesn't either.
+- Positions are best within a few days of the latest data. The app says so when you go further than a week.
+- CelesTrak's list doesn't give a satellite's purpose, so the groups are worked out from names and some satellites land in "Everything else".
+- Clouds and stars are decoration, not current weather or a star chart.
+- Your location is stored only on your computer.
+
+## Code
+
+| Path | What it is |
+| --- | --- |
+| `src/main` | App window, data download and saved copy |
+| `src/renderer` | Globe, panels, and the worker that computes positions |
+| `src/shared/orbits.js` | Orbit, shadow and pass calculations |
+| `test` | Tests: `npm test` |
+
+## Credits
+
+Satellite data: CelesTrak. Earth textures: [Solar System Scope](https://www.solarsystemscope.com/textures/) (CC BY 4.0), resized and merged by the three.js project. Town list: [GeoNames](https://www.geonames.org) (CC BY 4.0). Built with Electron, three.js and satellite.js.

@@ -34,11 +34,13 @@ test('shadow test', () => {
 });
 
 test('passes agree with a brute-force scan of the sky', () => {
+  // A month on, this orbit crosses London at night as well as by day.
+  const from = t0 + 30 * 86400000;
   const obs = makeObserver({ lat: 51.5, lon: -0.12 });
-  const { passes } = findPasses(ISS, obs, t0, 3, 10);
+  const { passes } = findPasses(ISS, obs, from, 3, 10);
   const brute = [];
   let cur = null;
-  for (let t = t0; t < t0 + 3 * 86400000; t += 1000) {
+  for (let t = from; t < from + 3 * 86400000; t += 1000) {
     const el = look(obs, stateAt(ISS, t).position, gmstAt(t)).el;
     if (el > 0) { cur ??= { rise: t, max: -1 }; if (el > cur.max) { cur.max = el; cur.peak = t; } }
     else if (cur) { if (cur.max >= 10) brute.push({ ...cur, set: t }); cur = null; }

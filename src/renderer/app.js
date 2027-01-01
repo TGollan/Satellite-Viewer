@@ -55,8 +55,8 @@ let choosingHome = !prefs.home, picking = false, cities = null;
 /* ---------- Formatting ---------- */
 const nf = new Intl.NumberFormat(undefined, { maximumFractionDigits: 0 });
 const km = (v) => `${nf.format(v)} km`;
-const timeF = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-const shortF = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit' });
+const timeF = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit', second: '2-digit' });
+const shortF = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' });
 const dayF = new Intl.DateTimeFormat(undefined, { weekday: 'short', day: 'numeric', month: 'short' });
 const dateF = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
 const whenF = new Intl.DateTimeFormat(undefined, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
@@ -348,8 +348,8 @@ function skyView(p) {
   pic.append(svg('path', { d: 'M0 0L-9 -5L-9 5Z', fill: '#dfe5ee', transform: `translate(${end}) rotate(${ang})` }));
   return h('div', { class: 'sky' }, pic,
     h('p', {}, `Looking up, with the horizon at the edge. Highest at ${timeF.format(p.peak)} in the ${compass(p.peakAz)}.`,
-      p.visible ? ` The yellow part, from ${shortF.format(p.visibleFrom)} to ${shortF.format(p.visibleTo)}, is sunlit against a dark sky. Space stations are easy to see; small satellites usually need binoculars.` : ''),
-    h('button', { type: 'button', onclick: () => { clock.set(p.peak, 1); renderRates(); globe.lookAtPlace(prefs.home.lat, prefs.home.lon, 2.9); tick(); loadOrbit(); } }, 'Show this on the globe'));
+      p.visible ? ` The yellow part, from ${timeF.format(p.visibleFrom)} to ${timeF.format(p.visibleTo)}, is sunlit against a dark sky. Space stations are easy to see; small satellites usually need binoculars.` : ''),
+    h('button', { type: 'button', onclick: () => { clock.set(p.peak, 1); renderRates(); globe.lookAtPlace(prefs.home.lat, prefs.home.lon, 2.9, p.peak); tick(); loadOrbit(); } }, 'Show this on the globe'));
 }
 
 /* ---------- Time bar ---------- */

@@ -52,10 +52,10 @@ const earthFragment = /* glsl */`
     day *= mix(vec3(1.0, 0.62, 0.42), vec3(1.0), smoothstep(0.0, 0.32, sunUp));
     float water = (1.0 - smoothstep(0.35, 0.75, surf.g)) * (1.0 - cloud);
     vec3 H = normalize(V + sun);
-    day += water * vec3(1.0, 0.9, 0.75) * pow(max(dot(N, H), 0.0), 70.0) * 0.42 * step(0.0, sunUp);
+    day += water * vec3(1.0, 0.9, 0.75) * pow(max(dot(N, H), 0.0), 130.0) * 0.38 * step(0.0, sunUp);
 
     vec3 lights = texture2D(nightMap, vUv).rgb;
-    vec3 night = lights * vec3(1.0, 0.82, 0.58) * 1.7 * (1.0 - 0.75 * cloud) + ground * 0.012 + cloud * vec3(0.006, 0.008, 0.012);
+    vec3 night = lights * vec3(1.0, 0.82, 0.58) * 1.7 * (1.0 - 0.75 * cloud) + ground * 0.006 + cloud * vec3(0.006, 0.008, 0.012);
 
     vec3 col = mix(night, day, dayMix);
     float rim = pow(1.0 - max(dot(N, V), 0.0), 3.2);
@@ -233,6 +233,7 @@ export class Globe {
     this.aPos.array.set(pos); this.aVel.array.set(vel);
     this.aPos.needsUpdate = this.aVel.needsUpdate = true;
     this.epoch = t;
+    this.dt.value = ((this.time ?? t) - t) / 1000;
   }
 
   /** Inertial position (km) of a satellite at the frame's time, or null when unavailable. */
@@ -277,8 +278,8 @@ export class Globe {
     this.lastDir = null;
   }
 
-  lookAtPlace(lat, lon, distance) {
-    const p = surfacePoint(lat, lon).applyAxisAngle(new THREE.Vector3(0, 1, 0), this.gmst ?? 0);
+  lookAtPlace(lat, lon, distance, t = this.time) {
+    const p = surfacePoint(lat, lon).applyAxisAngle(new THREE.Vector3(0, 1, 0), t ? gmstAt(t) : 0);
     this.flyTo(p, distance);
   }
 
@@ -305,6 +306,7 @@ export class Globe {
   }
 
   render(t) {
+    this.time = t;
     const s = sunDirection(t);
     this.sun.value.set(s.x, s.z, -s.y);
     const g = gmstAt(t);

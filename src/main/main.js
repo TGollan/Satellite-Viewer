@@ -33,7 +33,7 @@ app.whenReady().then(() => {
   win = new BrowserWindow({
     width: 1440, height: 900, minWidth: 980, minHeight: 620,
     backgroundColor: '#05070b', title: 'Orbit Viewer', show: false,
-    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false },
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: false },
   });
   win.once('ready-to-show', () => win.show());
   win.webContents.on('before-input-event', (_e, input) => {

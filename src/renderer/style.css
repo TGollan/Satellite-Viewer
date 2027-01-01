@@ -59,7 +59,7 @@ p { margin: 0; }
 #stage.hovering:not(.picking) #globe { cursor: pointer; }
 #tip, #tag { position: absolute; top: 0; left: 0; pointer-events: none; white-space: nowrap; font-size: 13px; padding: 2px 7px; border-radius: 4px; background: #0b0f16e0; border: 1px solid var(--line); }
 #tag { border-color: var(--accent); }
-#tag::before { content: ""; position: absolute; left: -20px; top: 50%; width: 13px; height: 13px; margin-top: -7.5px; border: 1.5px solid var(--accent); border-radius: 50%; }
+#tag::before { content: ""; position: absolute; left: -29.5px; top: 50%; width: 13px; height: 13px; margin-top: -7.5px; border: 1.5px solid var(--accent); border-radius: 50%; }
 #notice { position: absolute; top: 14px; left: 50%; transform: translateX(-50%); max-width: 80%; background: var(--raise); border: 1px solid var(--line); border-radius: 6px; padding: 8px 14px; }
 #notice button { margin-left: 10px; }
 .viewopts { position: absolute; left: 16px; top: 14px; display: grid; gap: 5px; font-size: 13px; color: var(--dim); }

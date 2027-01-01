@@ -21,13 +21,14 @@ npm install
 npm start
 ```
 
-## Build the Windows installer
+## Build it for Windows
 
 ```
-npm run dist
+npm run dist            # installer, with Start menu entry and uninstaller
+npm run dist:portable   # one .exe that runs without installing
 ```
 
-The installer appears in `release/`. It isn't code-signed, so Windows SmartScreen will warn the first time it runs: choose **More info**, then **Run anyway**.
+Either one appears in `release/`. Build the installer on Windows; the portable version can be built anywhere. They aren't code-signed, so Windows SmartScreen will warn the first time you run one: choose **More info**, then **Run anyway**.
 
 ## Good to know
 

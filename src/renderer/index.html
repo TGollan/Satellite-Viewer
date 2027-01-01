@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; worker-src 'self'">
+<title>Orbit Viewer</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<aside id="left" aria-label="Satellites">
+  <div class="search">
+    <input id="q" type="search" placeholder="Search name or catalogue number" aria-label="Search satellites" autocomplete="off" spellcheck="false">
+  </div>
+  <details id="filters" open>
+    <summary><span>Filters</span><button id="reset" class="link" type="button" hidden>Show all</button></summary>
+    <div id="cats"></div>
+    <div id="regimes" role="group" aria-label="Orbit height"></div>
+    <label class="check"><input type="checkbox" id="overhead"> Above my horizon now</label>
+  </details>
+  <div class="listhead"><span id="count">Loading satellites</span></div>
+  <ul id="list" aria-label="Matching satellites"></ul>
+  <footer id="data"></footer>
+</aside>
+
+<main id="stage">
+  <canvas id="globe" aria-label="3D globe. Drag to turn, scroll to zoom, click a satellite to select it."></canvas>
+  <div id="tip" hidden></div>
+  <div id="tag" hidden></div>
+  <div id="notice" role="status" hidden></div>
+  <div class="viewopts">
+    <label class="check"><input type="checkbox" id="lock"> Turn with Earth</label>
+    <label class="check"><input type="checkbox" id="clouds" checked> Clouds</label>
+  </div>
+  <section id="time" aria-label="Time controls">
+    <div class="clock">
+      <button id="clock" type="button" title="Jump to a date and time"><b id="t-main"></b><span id="t-sub"></span></button>
+      <form id="jump" hidden><input id="jump-at" type="datetime-local" step="1" required aria-label="Date and time"><button type="submit">Go</button></form>
+    </div>
+    <div class="rates" id="rates" role="group" aria-label="Speed"></div>
+    <button id="now" type="button">Live</button>
+  </section>
+</main>
+
+<aside id="right" aria-label="Details and passes">
+  <section id="detail"></section>
+  <section id="passes"></section>
+</aside>
+<script type="module" src="app.js"></script>
+</body>
+</html>

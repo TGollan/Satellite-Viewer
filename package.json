@@ -1,0 +1,53 @@
+{
+  "name": "orbit-viewer",
+  "productName": "Orbit Viewer",
+  "version": "1.0.0",
+  "description": "A 3D globe showing where active satellites are, live.",
+  "author": "Orbit Viewer",
+  "license": "UNLICENSED",
+  "private": true,
+  "main": "src/main/main.js",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "start": "npm run build && electron .",
+    "test": "node --test",
+    "dist": "npm run build && electron-builder --win"
+  },
+  "devDependencies": {
+    "all-the-cities": "^3.1.0",
+    "electron": "^45.8.3",
+    "electron-builder": "^26.18.0",
+    "esbuild": "^0.28.2",
+    "satellite.js": "^7.2.0",
+    "three": "^0.188.0"
+  },
+  "build": {
+    "appId": "app.orbitviewer.desktop",
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "files": [
+      "src/main/**",
+      "dist-app/**",
+      "package.json"
+    ],
+    "electronLanguages": [
+      "en-US",
+      "en-GB"
+    ],
+    "win": {
+      "target": [
+        "nsis"
+      ],
+      "icon": "build/icon.png"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "artifactName": "Orbit-Viewer-Setup-${version}.${ext}"
+    },
+    "publish": null
+  }
+}

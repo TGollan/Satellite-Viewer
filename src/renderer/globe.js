@@ -216,6 +216,7 @@ export class Globe {
     this.closeup.leave();
     this.nav.stop();
     this.hidden.clear();
+    this.dotGone = 0;
     this.#applySizes();
     this.lastDir = null;
   }
@@ -227,11 +228,16 @@ export class Globe {
     this.aSize.needsUpdate = true;
   }
 
-  // The dot hands over to the model as it grows.
-  #handOver(out) {
+  // The dot shrinks away as the model becomes big enough to see.
+  #handOver() {
     const ready = this.closeup.craft && performance.now() - this.closeup.arrived > 250, i = this.selected;
-    const gone = ready && out < 0.96;
-    if (gone !== this.hidden.has(i)) { this.hidden = new Set(gone ? [i, ...this.siblings] : []); this.#applySizes(); }
+    const gone = ready ? THREE.MathUtils.smoothstep(this.closeup.pixels(this.canvas.clientHeight), 5, 26) : 0;
+    if (gone === this.dotGone) return;
+    this.dotGone = gone;
+    this.hidden = new Set(gone > 0.3 ? this.siblings : []);
+    if (gone === 1) this.hidden.add(i);
+    this.#applySizes();
+    this.aSize.array[i] *= 1 - gone;
   }
 
   #worldState(i) {
@@ -314,7 +320,7 @@ export class Globe {
     if (this.closeup.active) {
       const w = this.#worldState(this.selected);
       const stay = this.closeup.update(this.camera, w.sat, w.vel, this.sun.value, isSunlit(p, s), THREE.MathUtils.smoothstep(w.sat.clone().normalize().dot(this.sun.value), -0.25, 0.4));
-      if (stay) this.#handOver(this.closeup.out); else this.leaveCloseup();
+      if (stay) this.#handOver(); else this.leaveCloseup();
     }
     if (!this.closeup.active) this.nav.update(ms);
     if (this.blend) {
@@ -324,9 +330,10 @@ export class Globe {
     }
     // Lines and dots step back as the model takes over.
     const out = this.closeup.active ? this.closeup.out : 1, altitude = this.nav.altitude;
-    for (const l of [this.orbitLine, this.groundLine, this.footprint, this.nadir]) l.material.opacity = l.userData.opacity * THREE.MathUtils.smoothstep(out, 0.1, 0.75);
+    for (const l of [this.orbitLine, this.groundLine, this.footprint, this.nadir]) l.material.opacity = l.userData.opacity * THREE.MathUtils.smoothstep(out, 0.3, 0.7);
     if (this.sats) this.sats.material.uniforms.scale.value = this.renderer.getPixelRatio() * (0.6 + 0.4 * out);
     this.camera.near = Math.min(0.01, Math.max(0.00035, altitude * 0.4));
+    if (this.closeup.active) this.camera.near = Math.min(this.camera.near, Math.max(5e-6, this.closeup.distance / 1.3e7)); // keep the dot in view
     this.camera.updateProjectionMatrix();
     this.earth.update(this.camera, Math.max(altitude, 1e-4), this.canvas.height);
     this.home.scale.setScalar(Math.max(0.00001, (altitude + 0.03 * Math.min(1, altitude * 4)) * 0.0045));

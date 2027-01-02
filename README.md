@@ -34,7 +34,7 @@ Either one appears in `release/`. Build the installer on Windows; the portable v
 ## Good to know
 
 - Satellite data is saved on your computer, so the app opens without internet using the last download. The very first run needs internet. Detailed Earth pictures are streamed as you zoom in, so without internet the ground looks blurry up close.
-- On the way in, a satellite is drawn larger than life so you can see it; by the time you arrive it is at true scale.
+- 3D models are always at true scale. Until you are close enough to see a craft (about 30 km for the space station), a dot marks where it is. Dots are markers and show position, not size.
 - City lights at night are only mapped to about 500 m, so low down they softly light the ground instead of showing single streets.
 - CelesTrak updates every two hours and blocks programs that download more often, so the app doesn't either.
 - Positions are best within a few days of the latest data. The app says so when you go further than a week.

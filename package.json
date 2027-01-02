@@ -1,7 +1,7 @@
 {
   "name": "orbit-viewer",
   "productName": "Orbit Viewer",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "A 3D globe showing where active satellites are, live.",
   "author": "Orbit Viewer",
   "license": "UNLICENSED",

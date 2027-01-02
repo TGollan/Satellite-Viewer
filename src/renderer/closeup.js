@@ -1,9 +1,9 @@
 // One continuous zoom from the globe to a satellite's 3D model.
 //
-// A single number, `range`, is how far away the model appears to be. At the far end the view is exactly the globe view it
-// started from; at the near end the camera is beside the satellite at its true distance. In between, each turn of the wheel
-// makes the model bigger by the same ratio. A real satellite would stay invisibly small until the last few kilometres, so on
-// the way in it is drawn larger than life, shrinking to true scale by the time you arrive.
+// Everything is at true scale the whole way: the model is exactly as big as the real craft would look from the camera.
+// From far off that is less than a pixel, so the dot marks the spot until the craft is near enough to make out.
+// `range` is the zoom position. Near the craft it is the log of the distance in model lengths, so each turn of the wheel
+// makes the model bigger by the same ratio. Further out, where there is nothing to see of it yet, the same turn covers more ground.
 //
 // The model has its own render pass, in metres around the satellite, so precision never depends on orbit size.
 import * as THREE from 'three';
@@ -11,7 +11,8 @@ import { EARTH_RADIUS_KM } from '../shared/orbits.js';
 import { makeCraft, disposeCraft } from './craft.js';
 
 const UNIT_M = EARTH_RADIUS_KM * 1000; // metres in one world unit
-const FAR = 150, NEAR = 1.85, CLOSEST = 0.55; // in model lengths: a small speck, filling the view, and as close as it goes
+const SPECK = 300, NEAR = 1.85, CLOSEST = 0.55; // in model lengths: a few pixels wide, filling the view, and as close as it goes
+const APPROACH = 3.9; // zoom travel from the globe view to where the craft is a speck
 const AXES = { x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1], '-x': [-1, 0, 0], '-y': [0, -1, 0], '-z': [0, 0, -1] };
 const axis = (n) => new THREE.Vector3(...AXES[n]);
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -74,7 +75,10 @@ export class Closeup {
     this.active = true;
     this.#setFrame(sat, vel);
     const local = this.frameQ.clone().invert(), off = camera.position.clone().sub(sat), dir = off.clone().normalize().applyQuaternion(local);
-    this.startDist = off.length();
+    const far = Math.log((off.length() * UNIT_M) / info.size);
+    this.speck = Math.min(Math.log(SPECK), far - 1);
+    this.far = this.speck + APPROACH;
+    this.stretch = (far - this.speck) / APPROACH;
     // Start: looking at the satellite from where the globe camera is, plus the turn that recovers its exact view.
     const camUp = Y.clone().applyQuaternion(camera.quaternion).applyQuaternion(local);
     const start = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().lookAt(dir, new THREE.Vector3(), camUp));
@@ -88,7 +92,7 @@ export class Closeup {
     this.start = start;
     this.end = ends[0].angleTo(start) < ends[1].angleTo(start) ? ends[0] : ends[1];
     this.yaw = this.pitch = 0; this.goalYaw = this.goalPitch = 0;
-    this.range = this.goal = Math.log(FAR);
+    this.range = this.goal = this.far;
     this.glide = null;
     this.last = performance.now();
   }
@@ -96,19 +100,25 @@ export class Closeup {
   leave() { this.active = false; }
 
   /** Progress out from the satellite: 0 beside it, 1 back at the globe view. */
-  get out() { return clamp((this.range - Math.log(NEAR)) / Math.log(FAR / NEAR), 0, 1); }
+  get out() { return clamp((this.range - Math.log(NEAR)) / (this.far - Math.log(NEAR)), 0, 1); }
+
+  /** True distance to the craft, in metres. */
+  get distance() { return this.info.size * Math.exp(Math.min(this.range, this.speck) + Math.max(0, this.range - this.speck) * this.stretch); }
+
+  /** How many screen pixels long the craft is. */
+  pixels(height) { return ((this.info.size / this.distance) * height) / (2 * Math.tan((this.camera.fov * Math.PI) / 360)); }
 
   drag(dx, dy) { this.goalYaw -= dx * 0.006; this.goalPitch -= dy * 0.006; }
 
   zoom(delta) {
     this.glide = null;
-    this.goal = clamp(this.goal + clamp(delta, -240, 240) * 0.0024, Math.log(CLOSEST), Math.log(FAR * 1.2));
+    this.goal = clamp(this.goal + clamp(delta, -240, 240) * 0.0036, Math.log(CLOSEST), this.far + 0.2);
   }
 
   /** Runs the whole zoom by itself, for the buttons. */
   travel(where) {
-    const to = Math.log(where === 'in' ? NEAR : FAR * 1.02);
-    this.glide = { from: this.range, to, start: performance.now(), ms: matchMedia('(prefers-reduced-motion: reduce)').matches ? 1 : 500 + 700 * Math.abs(to - this.range) };
+    const to = where === 'in' ? Math.log(NEAR) : this.far + 0.02;
+    this.glide = { from: this.range, to, start: performance.now(), ms: matchMedia('(prefers-reduced-motion: reduce)').matches ? 1 : 500 + 480 * Math.abs(to - this.range) };
   }
 
   /** Places the world camera. Returns false once it has zoomed all the way out to the globe view. */
@@ -121,7 +131,7 @@ export class Closeup {
       if (k === 1) this.glide = null;
     } else this.range += (this.goal - this.range) * (1 - Math.exp(-ms / 110));
     const u = this.out, turn = smooth(u), hold = 1 - turn;
-    if (this.range >= Math.log(FAR) + 0.01 && this.goal >= Math.log(FAR)) return false;
+    if (this.range >= this.far + 0.01 && this.goal >= this.far) return false;
 
     const base = this.end.clone().slerp(this.start, turn);
     const el = Math.asin(clamp(new THREE.Vector3(0, 0, 1).applyQuaternion(base).y, -1, 1));
@@ -132,14 +142,12 @@ export class Closeup {
     q.premultiply(this.frameQ);
     const back = new THREE.Vector3(0, 0, 1).applyQuaternion(q);
 
-    // True distance. Scaled by height above ground, so Earth also grows by the same ratio with every turn of the wheel.
-    const size = this.info.size, beside = (size * NEAR) / UNIT_M, alt = sat.length() - 1;
-    const d = u > 0 ? (alt + beside) * ((alt + this.startDist) / (alt + beside)) ** u - alt : (size * Math.exp(this.range)) / UNIT_M;
-    world.position.copy(sat).addScaledVector(back, d);
+    const metres = this.distance;
+    world.position.copy(sat).addScaledVector(back, metres / UNIT_M);
     if (world.position.length() < 1.002) world.position.setLength(1.002);
     world.quaternion.copy(q).multiply(new THREE.Quaternion().slerp(this.offAxis, turn));
 
-    this.camera.position.copy(back).multiplyScalar(size * Math.exp(this.range));
+    this.camera.position.copy(back).multiplyScalar(metres);
     this.sunLight.position.copy(sun).multiplyScalar(1000);
     this.sunLight.visible = lit;
     const up = Y.clone().applyQuaternion(this.frameQ);
@@ -167,7 +175,7 @@ export class Closeup {
   get showing() { return Boolean(this.active && this.craft); }
 
   render(worldCamera) {
-    if (!this.showing) return;
+    if (!this.showing || this.pixels(this.renderer.domElement.clientHeight) < 1.5) return;
     const c = this.camera, d = c.position.length(), size = this.info.size;
     c.fov = worldCamera.fov; c.aspect = worldCamera.aspect;
     c.quaternion.copy(worldCamera.quaternion);

@@ -202,7 +202,7 @@ function openCloseup() {
 }
 function closeCloseup() { if (globe.closeup.active) globe.closeup.travel('out'); }
 function renderCloseup() {
-  const on = globe.closeup.active && globe.closeup.out < 0.6, m = sats[selected]?.model;
+  const on = globe.closeup.active && globe.closeup.out < 0.52, m = sats[selected]?.model;
   $('closebar').hidden = !on;
   if ($('zoom-in')) $('zoom-in').textContent = on ? 'Back to globe' : 'See it in 3D';
   closeShown = on;
@@ -434,9 +434,9 @@ function frame(now) {
   const t = clock.now();
   if (now > nextTick) { nextTick = now + (Math.abs(clock.rate) > 30 ? 60 : 800); tick(); }
   globe.render(t);
-  if (closeShown !== (globe.closeup.active && globe.closeup.out < 0.6)) renderCloseup();
+  if (closeShown !== (globe.closeup.active && globe.closeup.out < 0.52)) renderCloseup();
   if ($('credit').hidden === globe.earth.sharp) $('credit').hidden = !globe.earth.sharp;
-  label($('tag'), globe.closeup.active && globe.closeup.out < 0.8 ? -1 : selected, 22, sats[selected]?.name);
+  label($('tag'), globe.closeup.active && globe.closeup.out < 0.48 ? -1 : selected, 22, sats[selected]?.name);
   label($('tip'), hovered === selected ? -1 : hovered, 12, sats[hovered]?.name);
   if (now > nextSlow) {
     nextSlow = now + 200;

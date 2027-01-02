@@ -1,6 +1,7 @@
 import { Globe } from './globe.js';
 import { CATEGORIES, REGIMES, describe, geodetic, gmstAt, isSunlit, sunDirection, compass } from '../shared/orbits.js';
 import { modelFor } from '../shared/models.js';
+import { aboutSatellite } from '../shared/about.js';
 
 const $ = (id) => document.getElementById(id);
 const CAT = Object.fromEntries(CATEGORIES.map((c) => [c.id, c]));
@@ -81,11 +82,11 @@ async function adopt(data) {
   globe.setSatellites(sats);
   // A calculation for the old catalogue may still be running, so wait for one that fits this catalogue.
   for (let i = 0; i < 5 && !elevations; i++) await tick();
-  selected = -1;
+  selected = preview = -1;
   renderFilters();
   refresh();
   select(byId.get(keepId) ?? byId.get(ISS) ?? -1, { fly: keepId === undefined });
-  if (wasClose) openCloseup();
+  if (wasClose && selected >= 0) openCloseup();
 }
 
 async function loadData() {
@@ -181,7 +182,9 @@ function select(i, { fly = false } = {}) {
   orbitInfo = null; passInfo = null; openPass = -1;
   if (i < 0) globe.follow = false;
   globe.select(i);
+  preview = -1;
   renderCloseup();
+  if (i >= 0) globe.closeup.prepare(sats[i].model).catch(() => notify('That 3D model couldn\'t be opened.'));
   if (fly && i >= 0) globe.lookAtSatellite(i);
   refresh();
   renderDetail(); renderPasses();
@@ -192,31 +195,23 @@ function select(i, { fly = false } = {}) {
 }
 
 /* ---------- Close-up with a 3D model ---------- */
-async function openCloseup() {
+function openCloseup() {
   const s = sats[selected];
-  if (!s?.model || globe.closeup.active) return;
-  hovered = -1;
-  const entering = globe.enterCloseup(selected, s.model);
-  renderCloseup();
-  try { await entering; } catch { globe.leaveCloseup(); notify('That 3D model couldn\'t be opened.'); }
-  renderCloseup();
+  if (!s?.model) return;
+  if (globe.closeup.active) globe.closeup.travel('in'); else globe.travelTo(selected, s.model);
 }
-function closeCloseup() {
-  if (!globe.closeup.active) return;
-  globe.leaveCloseup();
-  globe.lookAtSatellite(selected);
-  renderCloseup();
-}
+function closeCloseup() { if (globe.closeup.active) globe.closeup.travel('out'); }
 function renderCloseup() {
-  const on = globe.closeup.active, m = sats[selected]?.model;
+  const on = globe.closeup.active && globe.closeup.out < 0.6, m = sats[selected]?.model;
   $('closebar').hidden = !on;
-  $('stage').classList.toggle('close', on);
   if ($('zoom-in')) $('zoom-in').textContent = on ? 'Back to globe' : 'See it in 3D';
+  closeShown = on;
   if (!on || !m) return;
   $('close-title').textContent = sats[selected].name;
   $('close-note').textContent = (m.source === 'simple' ? `Simplified shape: ${m.title}` : m.similar ? `NASA model of a close relative: ${m.title}` : 'NASA model')
     + '. Which way it points is approximate.';
 }
+let closeShown = false;
 let noticeTimer;
 function notify(text) {
   clearTimeout(noticeTimer);
@@ -235,7 +230,8 @@ async function loadOrbit() {
 }
 
 function renderDetail() {
-  const box = $('detail'), s = sats[selected];
+  const box = $('detail'), hovering = preview >= 0, s = sats[hovering ? preview : selected];
+  box.classList.toggle('preview', hovering);
   if (!s) {
     box.replaceChildren(h('h2', {}, 'No satellite selected'), h('p', { class: 'dim', style: 'margin-top:6px' }, 'Click one on the globe, or search for it by name.'));
     return;
@@ -244,13 +240,14 @@ function renderDetail() {
   const fact = (k, v) => v ? [h('dt', {}, k), h('dd', {}, v)] : [];
   const live = (id, label) => h('div', {}, h('b', { id }, '–'), h('span', {}, label));
   box.replaceChildren(...[
-    h('div', { class: 'head' }, h('h2', {}, s.name), h('button', { class: 'link', type: 'button', onclick: () => select(-1) }, 'Clear')),
+    h('div', { class: 'head' }, h('h2', {}, s.name), hovering ? h('span', { class: 'dim' }, 'Click to select') : h('button', { class: 'link', type: 'button', onclick: () => select(-1) }, 'Clear')),
     h('p', { class: 'kind' }, h('i', { style: `background:${CAT[s.category].color}` }), CAT[s.category].label),
-    h('div', { class: 'row' },
-      s.model && h('button', { type: 'button', id: 'zoom-in', class: 'main', onclick: () => (globe.closeup.active ? closeCloseup() : openCloseup()) }, globe.closeup.active ? 'Back to globe' : 'See it in 3D'),
+    h('p', { class: 'about' }, aboutSatellite(s, r && { owner: OWNERS[r.OWNER] || r.OWNER })),
+    !hovering && h('div', { class: 'row' },
+      s.model && h('button', { type: 'button', id: 'zoom-in', class: 'main', onclick: () => (closeShown ? closeCloseup() : openCloseup()) }, closeShown ? 'Back to globe' : 'See it in 3D'),
       h('button', { type: 'button', onclick: () => { globe.leaveCloseup(); renderCloseup(); globe.lookAtSatellite(selected); } }, 'Centre'),
       h('label', { class: 'check' }, h('input', { type: 'checkbox', id: 'follow', ...(globe.follow && { checked: true }), onchange: (e) => { globe.follow = e.target.checked; if (globe.follow) globe.lookAtSatellite(selected); } }), 'Follow')),
-    !s.model && h('p', { class: 'dim', style: 'margin-top:10px' }, 'There\'s no 3D model of this one.'),
+    !s.model && !hovering && h('p', { class: 'dim', style: 'margin-top:10px' }, 'There\'s no 3D model of this one.'),
     h('div', { class: 'live' }, live('l-alt', 'Altitude'), live('l-speed', 'Speed'), live('l-lat', 'Latitude'), live('l-lon', 'Longitude')),
     h('p', { class: 'dim', id: 'l-sun' }),
     h('dl', {},
@@ -266,19 +263,33 @@ function renderDetail() {
   updateLive();
 }
 
+// Pointing at a satellite shows it in the details panel; moving away brings back the selected one.
+let preview = -1, previewTimer, recordTimer;
+function setPreview(i) {
+  clearTimeout(previewTimer);
+  const next = i === selected ? -1 : i;
+  if (next === preview) return;
+  previewTimer = setTimeout(() => {
+    preview = next; clearTimeout(recordTimer); renderDetail();
+    const s = sats[next];
+    // Only look up the owner and launch of ones that are lingered on.
+    if (s && !s.record) recordTimer = setTimeout(() => window.orbitData.details(s.id).then((d) => { if (d) { s.record = d; if (sats[preview] === s) renderDetail(); } }), 700);
+  }, next < 0 ? 250 : 90);
+}
+
 function updateLive() {
-  const s = sats[selected];
+  const i = preview >= 0 ? preview : selected, s = sats[i];
   if (!s || !$('l-alt')) return;
-  const t = clock.now(), p = globe.positionKm(selected);
+  const t = clock.now(), p = globe.positionKm(i);
   const put = (id, v) => { $(id).textContent = v; };
   if (!p) {
     for (const id of ['l-alt', 'l-speed', 'l-lat', 'l-lon']) put(id, '–');
     put('l-sun', 'Its position can\'t be worked out for this time.');
   } else {
     const g = geodetic(p, gmstAt(t));
-    put('l-alt', km(g.alt)); put('l-speed', `${globe.speed(selected).toFixed(2)} km/s`);
+    put('l-alt', km(g.alt)); put('l-speed', `${globe.speed(i).toFixed(2)} km/s`);
     put('l-lat', coord(g.lat, 'N', 'S')); put('l-lon', coord(g.lon, 'E', 'W'));
-    const e = elevations?.[selected];
+    const e = elevations?.[i];
     put('l-sun', (isSunlit(p, sunDirection(t)) ? 'In sunlight' : 'In Earth\'s shadow')
       + (prefs.home && e != null ? (e > 0 ? `, ${e.toFixed(0)}° above your horizon` : ', below your horizon') : ''));
   }
@@ -423,7 +434,9 @@ function frame(now) {
   const t = clock.now();
   if (now > nextTick) { nextTick = now + (Math.abs(clock.rate) > 30 ? 60 : 800); tick(); }
   globe.render(t);
-  label($('tag'), globe.closeup.active ? -1 : selected, 22, sats[selected]?.name);
+  if (closeShown !== (globe.closeup.active && globe.closeup.out < 0.6)) renderCloseup();
+  if ($('credit').hidden === globe.earth.sharp) $('credit').hidden = !globe.earth.sharp;
+  label($('tag'), globe.closeup.active && globe.closeup.out < 0.8 ? -1 : selected, 22, sats[selected]?.name);
   label($('tip'), hovered === selected ? -1 : hovered, 12, sats[hovered]?.name);
   if (now > nextSlow) {
     nextSlow = now + 200;
@@ -458,7 +471,7 @@ $('overhead').addEventListener('change', (e) => {
 $('modelled').addEventListener('change', () => { renderFilters(); refresh(); });
 $('close-exit').addEventListener('click', closeCloseup);
 $('clouds').checked = prefs.clouds; $('lock').checked = prefs.lock;
-const view = () => { prefs.clouds = $('clouds').checked; prefs.lock = $('lock').checked; globe.cloudAmount.value = prefs.clouds ? 1 : 0; globe.lockToEarth = prefs.lock; save(); };
+const view = () => { prefs.clouds = $('clouds').checked; prefs.lock = $('lock').checked; globe.earth.clouds = prefs.clouds; globe.lockToEarth = prefs.lock; save(); };
 $('clouds').addEventListener('change', view); $('lock').addEventListener('change', view); view();
 
 $('now').addEventListener('click', () => { if (clock.live) return; clock.goLive(); jumped(); });
@@ -483,23 +496,30 @@ addEventListener('keydown', (e) => {
 
 let down = null, last = null, moveQueued = false;
 const canvas = $('globe');
-canvas.addEventListener('pointerdown', (e) => { down = [e.offsetX, e.offsetY]; last = down; globe.fly = null; if (globe.closeup.active) canvas.setPointerCapture(e.pointerId); });
+canvas.addEventListener('pointerdown', (e) => {
+  if (e.button !== 0) return;
+  down = last = [e.offsetX, e.offsetY]; globe.fly = null;
+  globe.nav.stop(); globe.nav.held = true;
+  canvas.setPointerCapture(e.pointerId);
+});
 canvas.addEventListener('wheel', (e) => {
-  if (globe.closeup.active) {
-    e.preventDefault(); e.stopImmediatePropagation();
-    if (!globe.closeup.zoom(e.deltaY)) closeCloseup();
-    return;
-  }
+  e.preventDefault();
+  const delta = e.deltaMode === 1 ? e.deltaY * 40 : e.ctrlKey ? e.deltaY * 6 : e.deltaY;
   globe.fly = null;
-  // Zooming in on the selected satellite carries on into its close-up.
-  if (e.deltaY < 0 && sats[selected]?.model && globe.nearSelected(e.offsetX, e.offsetY)) { e.preventDefault(); e.stopImmediatePropagation(); openCloseup(); }
-}, { capture: true, passive: false });
+  hovered = -1; setPreview(-1);
+  // Scrolling at the selected satellite zooms in to it; anywhere else zooms in to the ground.
+  if (!globe.closeup.active && delta < 0 && !picking && sats[selected]?.model && globe.aimingAtSelected(e.offsetX, e.offsetY)) globe.enterCloseup(selected, sats[selected].model);
+  if (globe.closeup.active) globe.closeup.zoom(delta); else globe.nav.zoom(delta, e.offsetX, e.offsetY);
+}, { passive: false });
+canvas.addEventListener('pointercancel', () => { down = null; globe.nav.release(); });
 canvas.addEventListener('dblclick', (e) => {
-  if (picking || globe.closeup.active) return;
+  if (picking || closeShown) return;
+  if (globe.closeup.active) { openCloseup(); return; } // part way through the zoom: finish it
   const i = globe.pickSatellite(e.offsetX, e.offsetY);
   if (i >= 0) { if (i !== selected) select(i); openCloseup(); }
 });
 canvas.addEventListener('pointerup', (e) => {
+  globe.nav.release();
   const still = down && Math.hypot(e.offsetX - down[0], e.offsetY - down[1]) < 5;
   down = null;
   if (!still || e.button !== 0) return;
@@ -513,13 +533,13 @@ canvas.addEventListener('pointerup', (e) => {
   if (i >= 0 && i !== selected) select(i);
 });
 canvas.addEventListener('pointermove', (e) => {
-  if (down && globe.closeup.active) { globe.closeup.drag(e.offsetX - last[0], e.offsetY - last[1]); last = [e.offsetX, e.offsetY]; }
+  if (down) { (globe.closeup.active ? globe.closeup : globe.nav).drag(e.offsetX - last[0], e.offsetY - last[1]); last = [e.offsetX, e.offsetY]; }
   if (down || moveQueued || globe.closeup.active) return;
   moveQueued = true;
   const { offsetX: x, offsetY: y } = e;
-  setTimeout(() => { moveQueued = false; hovered = picking ? -1 : globe.pickSatellite(x, y); $('stage').classList.toggle('hovering', hovered >= 0); }, 40);
+  setTimeout(() => { moveQueued = false; hovered = picking ? -1 : globe.pickSatellite(x, y); $('stage').classList.toggle('hovering', hovered >= 0); setPreview(hovered); }, 40);
 });
-canvas.addEventListener('pointerleave', () => { hovered = -1; });
+canvas.addEventListener('pointerleave', () => { hovered = -1; setPreview(-1); });
 
 /* ---------- Start ---------- */
 globe.setHome(prefs.home);

@@ -1,14 +1,22 @@
-// The close-up view: the camera rides along with one satellite, drawn to scale above the real Earth behind it.
-// The model is rendered in its own pass, in metres around the satellite, so precision never depends on orbit size.
+// One continuous zoom from the globe to a satellite's 3D model.
+//
+// A single number, `range`, is how far away the model appears to be. At the far end the view is exactly the globe view it
+// started from; at the near end the camera is beside the satellite at its true distance. In between, each turn of the wheel
+// makes the model bigger by the same ratio. A real satellite would stay invisibly small until the last few kilometres, so on
+// the way in it is drawn larger than life, shrinking to true scale by the time you arrive.
+//
+// The model has its own render pass, in metres around the satellite, so precision never depends on orbit size.
 import * as THREE from 'three';
 import { EARTH_RADIUS_KM } from '../shared/orbits.js';
 import { makeCraft, disposeCraft } from './craft.js';
 
 const UNIT_M = EARTH_RADIUS_KM * 1000; // metres in one world unit
+const FAR = 150, NEAR = 1.85, CLOSEST = 0.55; // in model lengths: a small speck, filling the view, and as close as it goes
 const AXES = { x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1], '-x': [-1, 0, 0], '-y': [0, -1, 0], '-z': [0, 0, -1] };
 const axis = (n) => new THREE.Vector3(...AXES[n]);
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
-const ease = (k) => (k < 0.5 ? 4 * k ** 3 : 1 - (-2 * k + 2) ** 3 / 2);
+const smooth = (t) => t * t * (3 - 2 * t);
+const Y = new THREE.Vector3(0, 1, 0), X = new THREE.Vector3(1, 0, 0);
 
 export class Closeup {
   constructor(renderer) {
@@ -20,16 +28,15 @@ export class Closeup {
     this.scene.add(this.sunLight, this.fill);
     this.scene.environment = this.#surroundings();
     this.active = false;
-    this.request = 0;
     this.frame = new THREE.Matrix4();
-    this.q = new THREE.Quaternion();
+    this.key = null;
   }
 
   // What shiny surfaces reflect: bright Earth below, black sky above.
   #surroundings() {
     const s = new THREE.Scene();
     const g = new THREE.SphereGeometry(10, 32, 24), c = [], p = g.attributes.position;
-    for (let i = 0; i < p.count; i++) { const y = p.getY(i) / 10, b = THREE.MathUtils.smoothstep(-y, 0.1, 0.5); c.push(0.03 + 0.55 * b, 0.035 + 0.7 * b, 0.05 + 0.95 * b); }
+    for (let i = 0; i < p.count; i++) { const b = THREE.MathUtils.smoothstep(-p.getY(i) / 10, 0.1, 0.5); c.push(0.03 + 0.55 * b, 0.035 + 0.7 * b, 0.05 + 0.95 * b); }
     g.setAttribute('color', new THREE.Float32BufferAttribute(c, 3));
     s.add(new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide })));
     const gen = new THREE.PMREMGenerator(this.renderer), t = gen.fromScene(s, 0.02).texture;
@@ -37,105 +44,134 @@ export class Closeup {
     return t;
   }
 
-  /** from: camera position relative to the satellite (world units), or null to start from a default distance. */
-  async enter(info, { sat, vel, from, sun }) {
-    const turn = ++this.request;
-    this.#clear();
-    this.info = info;
-    this.active = true;
-    this.#setFrame(sat, vel);
-    const o = from ? from.clone().applyMatrix4(this.frame.clone().transpose()) : new THREE.Vector3(-0.3, 0.3, 0.3);
-    const d = o.length();
-    this.start = { az: Math.atan2(o.x, o.z), el: Math.asin(clamp(o.y / d, -1, 1)), dist: d * UNIT_M };
-    this.view = { ...this.start };
-    // Arrive on the sunlit side, a little round from face-on so the shape has some shading.
-    const light = sun.clone().applyMatrix4(this.frame.clone().transpose());
-    const az = Math.atan2(light.x, light.z) + 0.65, turnBy = az - this.start.az;
-    this.goal = { az: this.start.az + Math.atan2(Math.sin(turnBy), Math.cos(turnBy)), el: 0.33, dist: info.size * 1.85 };
-    this.began = performance.now();
-    this.ms = matchMedia('(prefers-reduced-motion: reduce)').matches ? 1 : 1800;
-    const craft = await makeCraft(info);
-    if (turn !== this.request) { disposeCraft(craft); return false; }
-    this.craft = craft;
-    this.scene.add(craft);
-    return true;
+  /** Gets a model ready ahead of time, so zooming never has to wait for it. */
+  async prepare(info) {
+    const key = info?.key ?? null;
+    if (key === this.key) return this.loading;
+    this.key = key;
+    if (this.craft) { this.scene.remove(this.craft); disposeCraft(this.craft); this.craft = null; }
+    if (!info) return;
+    this.loading = makeCraft(info).then((craft) => {
+      if (key !== this.key) { disposeCraft(craft); return; }
+      this.craft = craft; this.arrived = performance.now();
+      craft.userData.scale = craft.scale.x;
+      this.scene.add(craft);
+      this.renderer.compile(this.scene, this.camera);
+    });
+    this.loading.catch(() => { if (key === this.key) this.key = null; });
+    return this.loading;
   }
-
-  leave() { this.request++; this.active = false; this.#clear(); }
-
-  #clear() { if (this.craft) { this.scene.remove(this.craft); disposeCraft(this.craft); this.craft = null; } }
 
   // Local axes: y away from Earth, x roughly along the direction of travel.
   #setFrame(sat, vel) {
-    const up = sat.clone().normalize();
-    const fwd = vel.clone().addScaledVector(up, -vel.dot(up)).normalize();
+    const up = sat.clone().normalize(), fwd = vel.clone().addScaledVector(up, -vel.dot(up)).normalize();
     this.frame.makeBasis(fwd, up, fwd.clone().cross(up));
+    this.frameQ = new THREE.Quaternion().setFromRotationMatrix(this.frame);
   }
 
-  drag(dx, dy) {
-    if (this.#flying()) return;
-    this.goal.az -= dx * 0.006;
-    this.goal.el = clamp(this.goal.el + dy * 0.006, -1.5, 1.5);
-  }
-
-  /** Returns false when zoomed out far enough to leave. */
-  zoom(delta) {
-    if (this.#flying()) return true;
-    this.goal.dist = Math.max(this.info.size * 0.55, this.goal.dist * Math.exp(clamp(delta, -240, 240) * 0.002));
-    return this.goal.dist < this.info.size * 60;
-  }
-
-  #flying() { return performance.now() - this.began < this.ms; }
-
-  /** Moves the world camera beside the satellite. */
-  update(worldCamera, sat, vel, sun, lit, daylight) {
+  enter(info, { sat, vel, sun, camera }) {
+    this.info = info;
+    this.active = true;
     this.#setFrame(sat, vel);
-    const k = Math.min(1, (performance.now() - this.began) / this.ms), v = this.view, g = this.goal, s = this.start;
-    if (k < 1) {
-      const e = ease(k);
-      v.az = s.az + (g.az - s.az) * e; v.el = s.el + (g.el - s.el) * e; v.dist = s.dist * (g.dist / s.dist) ** e;
-    } else {
-      const now = performance.now(), f = 1 - Math.exp(-(now - (this.last ?? now)) / 70);
-      v.az += (g.az - v.az) * f; v.el += (g.el - v.el) * f; v.dist *= (g.dist / v.dist) ** f;
-    }
+    const local = this.frameQ.clone().invert(), off = camera.position.clone().sub(sat), dir = off.clone().normalize().applyQuaternion(local);
+    this.startDist = off.length();
+    // Start: looking at the satellite from where the globe camera is, plus the turn that recovers its exact view.
+    const camUp = Y.clone().applyQuaternion(camera.quaternion).applyQuaternion(local);
+    const start = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().lookAt(dir, new THREE.Vector3(), camUp));
+    this.offAxis = start.clone().invert().multiply(local.clone().multiply(camera.quaternion));
+    // Arrival: a little above it, on the sunlit side, by whichever way round is the smaller turn.
+    const light = sun.clone().applyQuaternion(local), az = Math.atan2(light.x, light.z), el = 0.33;
+    const ends = [0.65, -0.65].map((a) => {
+      const d = new THREE.Vector3(Math.sin(az + a) * Math.cos(el), Math.sin(el), Math.cos(az + a) * Math.cos(el));
+      return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().lookAt(d, new THREE.Vector3(), Y));
+    });
+    this.start = start;
+    this.end = ends[0].angleTo(start) < ends[1].angleTo(start) ? ends[0] : ends[1];
+    this.yaw = this.pitch = 0; this.goalYaw = this.goalPitch = 0;
+    this.range = this.goal = Math.log(FAR);
+    this.glide = null;
     this.last = performance.now();
-    const off = new THREE.Vector3(Math.sin(v.az) * Math.cos(v.el), Math.sin(v.el), Math.cos(v.az) * Math.cos(v.el)).applyMatrix4(this.frame);
-    const up = new THREE.Vector3().setFromMatrixColumn(this.frame, 1);
-    worldCamera.position.copy(sat).addScaledVector(off, v.dist / UNIT_M);
-    if (worldCamera.position.length() < 1.008) worldCamera.position.setLength(1.008);
-    const look = new THREE.Matrix4().lookAt(off, new THREE.Vector3(), up);
-    worldCamera.quaternion.setFromRotationMatrix(look);
+  }
 
-    this.camera.position.copy(off).multiplyScalar(v.dist);
+  leave() { this.active = false; }
+
+  /** Progress out from the satellite: 0 beside it, 1 back at the globe view. */
+  get out() { return clamp((this.range - Math.log(NEAR)) / Math.log(FAR / NEAR), 0, 1); }
+
+  drag(dx, dy) { this.goalYaw -= dx * 0.006; this.goalPitch -= dy * 0.006; }
+
+  zoom(delta) {
+    this.glide = null;
+    this.goal = clamp(this.goal + clamp(delta, -240, 240) * 0.0024, Math.log(CLOSEST), Math.log(FAR * 1.2));
+  }
+
+  /** Runs the whole zoom by itself, for the buttons. */
+  travel(where) {
+    const to = Math.log(where === 'in' ? NEAR : FAR * 1.02);
+    this.glide = { from: this.range, to, start: performance.now(), ms: matchMedia('(prefers-reduced-motion: reduce)').matches ? 1 : 500 + 700 * Math.abs(to - this.range) };
+  }
+
+  /** Places the world camera. Returns false once it has zoomed all the way out to the globe view. */
+  update(world, sat, vel, sun, lit, daylight) {
+    this.#setFrame(sat, vel);
+    const now = performance.now(), ms = Math.min(100, now - this.last); this.last = now;
+    if (this.glide) {
+      const k = clamp((now - this.glide.start) / this.glide.ms, 0, 1);
+      this.range = this.goal = this.glide.from + (this.glide.to - this.glide.from) * smooth(k);
+      if (k === 1) this.glide = null;
+    } else this.range += (this.goal - this.range) * (1 - Math.exp(-ms / 110));
+    const u = this.out, turn = smooth(u), hold = 1 - turn;
+    if (this.range >= Math.log(FAR) + 0.01 && this.goal >= Math.log(FAR)) return false;
+
+    const base = this.end.clone().slerp(this.start, turn);
+    const el = Math.asin(clamp(new THREE.Vector3(0, 0, 1).applyQuaternion(base).y, -1, 1));
+    this.goalPitch = clamp(this.goalPitch, el - 1.5, el + 1.5);
+    const f = 1 - Math.exp(-ms / 70);
+    this.yaw += (this.goalYaw - this.yaw) * f; this.pitch += (this.goalPitch - this.pitch) * f;
+    const q = new THREE.Quaternion().setFromAxisAngle(Y, this.yaw * hold).multiply(base).multiply(new THREE.Quaternion().setFromAxisAngle(X, this.pitch * hold));
+    q.premultiply(this.frameQ);
+    const back = new THREE.Vector3(0, 0, 1).applyQuaternion(q);
+
+    // True distance. Scaled by height above ground, so Earth also grows by the same ratio with every turn of the wheel.
+    const size = this.info.size, beside = (size * NEAR) / UNIT_M, alt = sat.length() - 1;
+    const d = u > 0 ? (alt + beside) * ((alt + this.startDist) / (alt + beside)) ** u - alt : (size * Math.exp(this.range)) / UNIT_M;
+    world.position.copy(sat).addScaledVector(back, d);
+    if (world.position.length() < 1.002) world.position.setLength(1.002);
+    world.quaternion.copy(q).multiply(new THREE.Quaternion().slerp(this.offAxis, turn));
+
+    this.camera.position.copy(back).multiplyScalar(size * Math.exp(this.range));
     this.sunLight.position.copy(sun).multiplyScalar(1000);
     this.sunLight.visible = lit;
+    const up = Y.clone().applyQuaternion(this.frameQ);
     // Enough light is kept in Earth's shadow to make out the shape.
     this.fill.intensity = lit ? 0.35 : 1.5;
     this.fill.position.copy(up);
     this.fill.groundColor.setRGB(0.55, 0.7, 1);
     this.scene.environmentIntensity = 0.3 + 0.9 * daylight;
-    this.scene.environmentRotation.setFromRotationMatrix(this.frame);
+    this.scene.environmentRotation.setFromQuaternion(this.frameQ);
     if (this.craft) this.#aim(sun);
+    return true;
   }
 
   #aim(sun) {
-    const i = this.info;
-    if (i.point === 'stars') { this.craft.quaternion.setFromEuler(new THREE.Euler(0.5, 0.6, 0.35)); return; }
-    if (i.point === 'sun') { this.craft.quaternion.setFromUnitVectors(axis(i.up), sun); return; }
+    const i = this.info, c = this.craft;
+    c.scale.setScalar(c.userData.scale * smooth(clamp((performance.now() - this.arrived) / 300, 0.01, 1)));
+    if (i.point === 'stars') { c.quaternion.setFromEuler(new THREE.Euler(0.5, 0.6, 0.35)); return; }
+    if (i.point === 'sun') { c.quaternion.setFromUnitVectors(axis(i.up), sun); return; }
     // Rotation taking the model's (forward, up) axes onto the local frame.
     const up = axis(i.down).negate(), fwd = axis(i.fwd);
     const model = new THREE.Matrix4().makeBasis(fwd, up, fwd.clone().cross(up));
-    this.craft.quaternion.setFromRotationMatrix(this.frame.clone().multiply(model.transpose()));
+    c.quaternion.setFromRotationMatrix(this.frame.clone().multiply(model.transpose()));
   }
 
   get showing() { return Boolean(this.active && this.craft); }
 
   render(worldCamera) {
     if (!this.showing) return;
-    const c = this.camera;
+    const c = this.camera, d = c.position.length(), size = this.info.size;
     c.fov = worldCamera.fov; c.aspect = worldCamera.aspect;
     c.quaternion.copy(worldCamera.quaternion);
-    c.near = Math.max(0.02, this.view.dist - this.info.size); c.far = this.view.dist + this.info.size * 2;
+    c.near = Math.max(0.02, d - size); c.far = d + size * 2;
     c.updateProjectionMatrix();
     const r = this.renderer;
     r.autoClear = false;

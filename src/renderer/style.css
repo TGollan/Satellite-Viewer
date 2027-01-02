@@ -117,3 +117,8 @@ dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; overflow-
 @media (max-width: 1240px) { body { grid-template-columns: 250px minmax(0, 1fr) 290px; } .rates button { padding: 5px 6px; } #time { gap: 6px; } }
 button.main { background: #24405e; border-color: #4b7199; }
 button.main:hover { border-color: var(--accent); }
+#credit { position: absolute; right: 8px; bottom: 2px; font-size: 11px; color: #a9b3c1; text-shadow: 0 0 3px #000; pointer-events: none; max-width: calc(100% - 16px); }
+#credit a { color: inherit; pointer-events: auto; }
+.about { margin: 0 0 12px; }
+#detail { min-height: 445px; }
+#detail.preview { background: #0f1520; }

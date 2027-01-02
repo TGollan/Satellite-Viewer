@@ -8,13 +8,29 @@ protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: t
 
 if (!app.requestSingleInstanceLock()) app.quit();
 
+// Map pictures, fetched here so the page itself never talks to the internet. Electron keeps them in its disk cache.
+const TILES = {
+  day: (z, x, y) => `https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2018_3857/default/g/${z}/${y}/${x}.jpg`,
+  night: (z, x, y) => `https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/VIIRS_Black_Marble/default/2016-01-01/GoogleMapsCompatible_Level8/${z}/${y}/${x}.png`,
+};
+async function mapTile(pathname) {
+  const m = pathname.match(/^\/tiles\/(day|night)\/(\d{1,2})\/(\d{1,6})\/(\d{1,6})$/);
+  if (!m) return new Response(null, { status: 404 });
+  try {
+    const r = await net.fetch(TILES[m[1]](+m[2], +m[3], +m[4]), { headers: { 'User-Agent': 'OrbitViewer/1.0' }, signal: AbortSignal.timeout(20000) });
+    return r.ok ? new Response(r.body, { headers: { 'Content-Type': r.headers.get('content-type') ?? 'image/jpeg' } }) : new Response(null, { status: 502 });
+  } catch { return new Response(null, { status: 504 }); }
+}
+
 let win;
 app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
 app.on('window-all-closed', () => app.quit());
 
 app.whenReady().then(() => {
   protocol.handle('app', (req) => {
-    const file = path.normalize(path.join(ROOT, decodeURIComponent(new URL(req.url).pathname)));
+    const { pathname } = new URL(req.url);
+    if (pathname.startsWith('/tiles/')) return mapTile(pathname);
+    const file = path.normalize(path.join(ROOT, decodeURIComponent(pathname)));
     if (!file.startsWith(ROOT + path.sep)) return new Response('Not found', { status: 404 });
     return net.fetch(pathToFileURL(file).toString());
   });

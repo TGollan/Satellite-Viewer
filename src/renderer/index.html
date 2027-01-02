@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; worker-src 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self' blob:; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; worker-src 'self'">
 <title>Orbit Viewer</title>
 <link rel="stylesheet" href="style.css">
 </head>
@@ -16,6 +16,7 @@
     <div id="cats"></div>
     <div id="regimes" role="group" aria-label="Orbit height"></div>
     <label class="check"><input type="checkbox" id="overhead"> Above my horizon now</label>
+    <label class="check"><input type="checkbox" id="modelled"> Has a 3D model</label>
   </details>
   <div class="listhead"><span id="count">Loading satellites</span></div>
   <ul id="list" aria-label="Matching satellites"></ul>
@@ -26,6 +27,7 @@
   <canvas id="globe" aria-label="3D globe. Drag to turn, scroll to zoom, click a satellite to select it."></canvas>
   <div id="tip" hidden></div>
   <div id="tag" hidden></div>
+  <div id="closebar" hidden><div><b id="close-title"></b><span id="close-note"></span></div><button id="close-exit" type="button">Back to globe</button></div>
   <div id="notice" role="status" hidden></div>
   <div class="viewopts">
     <label class="check"><input type="checkbox" id="lock"> Turn with Earth</label>

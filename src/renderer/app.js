@@ -1,5 +1,6 @@
 import { Globe } from './globe.js';
 import { CATEGORIES, REGIMES, describe, geodetic, gmstAt, isSunlit, sunDirection, compass } from '../shared/orbits.js';
+import { modelFor } from '../shared/models.js';
 
 const $ = (id) => document.getElementById(id);
 const CAT = Object.fromEntries(CATEGORIES.map((c) => [c.id, c]));
@@ -68,9 +69,9 @@ const duration = (min) => min < 100 ? `${min.toFixed(1)} min` : `${Math.floor(Ma
 
 /* ---------- Catalogue ---------- */
 async function adopt(data) {
-  const keepId = sats[selected]?.id;
+  const keepId = sats[selected]?.id, wasClose = globe.closeup.active;
   const rows = [];
-  for (const o of data.omm) { const d = describe(o); if (d) rows.push([d, o]); }
+  for (const o of data.omm) { const d = describe(o); if (d) { d.model = modelFor(d); rows.push([d, o]); } }
   generation++;
   sats = rows.map((r) => r[0]); omms = rows.map((r) => r[1]);
   byId = new Map(sats.map((s, i) => [s.id, i]));
@@ -84,6 +85,7 @@ async function adopt(data) {
   renderFilters();
   refresh();
   select(byId.get(keepId) ?? byId.get(ISS) ?? -1, { fly: keepId === undefined });
+  if (wasClose) openCloseup();
 }
 
 async function loadData() {
@@ -108,7 +110,7 @@ function renderData() {
 
 /* ---------- Filters and list ---------- */
 const passesFilter = (s, i) => !prefs.off.includes(s.category) && !prefs.regimesOff.includes(s.regime)
-  && (!$('overhead').checked || (elevations && elevations[i] > 0));
+  && (!$('modelled').checked || s.model) && (!$('overhead').checked || (elevations && elevations[i] > 0));
 
 function renderFilters() {
   const n = {};
@@ -121,7 +123,7 @@ function renderFilters() {
   }
   CATEGORIES.forEach((c, i) => { const row = $('cats').children[i]; row.querySelector('input').checked = !prefs.off.includes(c.id); row.querySelector('.n').textContent = sats.length ? nf.format(n[c.id] || 0) : ''; });
   REGIMES.forEach((r, i) => $('regimes').children[i].setAttribute('aria-pressed', !prefs.regimesOff.includes(r.id)));
-  $('reset').hidden = !(prefs.off.length || prefs.regimesOff.length || $('overhead').checked);
+  $('reset').hidden = !(prefs.off.length || prefs.regimesOff.length || $('overhead').checked || $('modelled').checked);
 }
 
 function refresh() {
@@ -166,7 +168,7 @@ function renderList() {
 }
 
 function resetFilters() {
-  prefs.off = []; prefs.regimesOff = []; $('overhead').checked = false;
+  prefs.off = []; prefs.regimesOff = []; $('overhead').checked = $('modelled').checked = false;
   save(); renderFilters(); refresh();
 }
 
@@ -179,6 +181,7 @@ function select(i, { fly = false } = {}) {
   orbitInfo = null; passInfo = null; openPass = -1;
   if (i < 0) globe.follow = false;
   globe.select(i);
+  renderCloseup();
   if (fly && i >= 0) globe.lookAtSatellite(i);
   refresh();
   renderDetail(); renderPasses();
@@ -186,6 +189,39 @@ function select(i, { fly = false } = {}) {
   loadOrbit(); loadPasses();
   const s = sats[i];
   window.orbitData.details(s.id).then((d) => { if (d && sats[selected] === s) { s.record = d; renderDetail(); } });
+}
+
+/* ---------- Close-up with a 3D model ---------- */
+async function openCloseup() {
+  const s = sats[selected];
+  if (!s?.model || globe.closeup.active) return;
+  hovered = -1;
+  const entering = globe.enterCloseup(selected, s.model);
+  renderCloseup();
+  try { await entering; } catch { globe.leaveCloseup(); notify('That 3D model couldn\'t be opened.'); }
+  renderCloseup();
+}
+function closeCloseup() {
+  if (!globe.closeup.active) return;
+  globe.leaveCloseup();
+  globe.lookAtSatellite(selected);
+  renderCloseup();
+}
+function renderCloseup() {
+  const on = globe.closeup.active, m = sats[selected]?.model;
+  $('closebar').hidden = !on;
+  $('stage').classList.toggle('close', on);
+  if ($('zoom-in')) $('zoom-in').textContent = on ? 'Back to globe' : 'See it in 3D';
+  if (!on || !m) return;
+  $('close-title').textContent = sats[selected].name;
+  $('close-note').textContent = (m.source === 'simple' ? `Simplified shape: ${m.title}` : m.similar ? `NASA model of a close relative: ${m.title}` : 'NASA model')
+    + '. Which way it points is approximate.';
+}
+let noticeTimer;
+function notify(text) {
+  clearTimeout(noticeTimer);
+  $('notice').replaceChildren(text); $('notice').hidden = false;
+  noticeTimer = setTimeout(() => { $('notice').hidden = true; }, 5000);
 }
 
 async function loadOrbit() {
@@ -207,12 +243,14 @@ function renderDetail() {
   const r = s.record;
   const fact = (k, v) => v ? [h('dt', {}, k), h('dd', {}, v)] : [];
   const live = (id, label) => h('div', {}, h('b', { id }, '–'), h('span', {}, label));
-  box.replaceChildren(
+  box.replaceChildren(...[
     h('div', { class: 'head' }, h('h2', {}, s.name), h('button', { class: 'link', type: 'button', onclick: () => select(-1) }, 'Clear')),
     h('p', { class: 'kind' }, h('i', { style: `background:${CAT[s.category].color}` }), CAT[s.category].label),
     h('div', { class: 'row' },
-      h('button', { type: 'button', onclick: () => globe.lookAtSatellite(selected) }, 'Centre'),
+      s.model && h('button', { type: 'button', id: 'zoom-in', class: 'main', onclick: () => (globe.closeup.active ? closeCloseup() : openCloseup()) }, globe.closeup.active ? 'Back to globe' : 'See it in 3D'),
+      h('button', { type: 'button', onclick: () => { globe.leaveCloseup(); renderCloseup(); globe.lookAtSatellite(selected); } }, 'Centre'),
       h('label', { class: 'check' }, h('input', { type: 'checkbox', id: 'follow', ...(globe.follow && { checked: true }), onchange: (e) => { globe.follow = e.target.checked; if (globe.follow) globe.lookAtSatellite(selected); } }), 'Follow')),
+    !s.model && h('p', { class: 'dim', style: 'margin-top:10px' }, 'There\'s no 3D model of this one.'),
     h('div', { class: 'live' }, live('l-alt', 'Altitude'), live('l-speed', 'Speed'), live('l-lat', 'Latitude'), live('l-lon', 'Longitude')),
     h('p', { class: 'dim', id: 'l-sun' }),
     h('dl', {},
@@ -223,7 +261,8 @@ function renderDetail() {
       fact('Launched', r?.LAUNCH_DATE ? dateF.format(new Date(r.LAUNCH_DATE)) : s.intl.slice(0, 4)),
       fact('Launch site', r?.LAUNCH_SITE && (SITES[r.LAUNCH_SITE] || r.LAUNCH_SITE)),
       fact('Catalogue number', s.id), fact('International ID', s.intl)),
-    h('p', { class: 'old', id: 'l-old', hidden: true }));
+    h('p', { class: 'old', id: 'l-old', hidden: true }),
+  ].filter(Boolean));
   updateLive();
 }
 
@@ -264,12 +303,14 @@ function setHome(loc) {
   prefs.home = loc; choosingHome = !loc; save();
   setPicking(false);
   globe.setHome(loc);
-  if (loc) globe.lookAtPlace(loc.lat, loc.lon, 3.2);
+  if (loc) { globe.leaveCloseup(); renderCloseup(); globe.lookAtPlace(loc.lat, loc.lon, 3.2); }
   passInfo = null; renderPasses(); loadPasses(); tick();
 }
 
 function setPicking(on) {
   picking = on;
+  if (on) closeCloseup();
+  clearTimeout(noticeTimer);
   $('stage').classList.toggle('picking', on);
   const n = $('notice');
   n.hidden = !on;
@@ -350,7 +391,7 @@ function skyView(p) {
   return h('div', { class: 'sky' }, pic,
     h('p', {}, `Looking up, with the horizon at the edge. Highest at ${timeF.format(p.peak)} in the ${compass(p.peakAz)}.`,
       p.visible ? ` The yellow part, from ${timeF.format(p.visibleFrom)} to ${timeF.format(p.visibleTo)}, is sunlit against a dark sky. Space stations are easy to see; small satellites usually need binoculars.` : ''),
-    h('button', { type: 'button', onclick: () => { clock.set(p.peak, 1); renderRates(); globe.lookAtPlace(prefs.home.lat, prefs.home.lon, 2.9, p.peak); tick(); loadOrbit(); } }, 'Show this on the globe'));
+    h('button', { type: 'button', onclick: () => { clock.set(p.peak, 1); renderRates(); globe.leaveCloseup(); renderCloseup(); globe.lookAtPlace(prefs.home.lat, prefs.home.lon, 2.9, p.peak); tick(); loadOrbit(); } }, 'Show this on the globe'));
 }
 
 /* ---------- Time bar ---------- */
@@ -382,7 +423,7 @@ function frame(now) {
   const t = clock.now();
   if (now > nextTick) { nextTick = now + (Math.abs(clock.rate) > 30 ? 60 : 800); tick(); }
   globe.render(t);
-  label($('tag'), selected, 22, sats[selected]?.name);
+  label($('tag'), globe.closeup.active ? -1 : selected, 22, sats[selected]?.name);
   label($('tip'), hovered === selected ? -1 : hovered, 12, sats[hovered]?.name);
   if (now > nextSlow) {
     nextSlow = now + 200;
@@ -414,6 +455,8 @@ $('overhead').addEventListener('change', (e) => {
   if (e.target.checked && !prefs.home) { e.target.checked = false; choosingHome = true; renderPasses(); $('town').focus(); return; }
   renderFilters(); refresh();
 });
+$('modelled').addEventListener('change', () => { renderFilters(); refresh(); });
+$('close-exit').addEventListener('click', closeCloseup);
 $('clouds').checked = prefs.clouds; $('lock').checked = prefs.lock;
 const view = () => { prefs.clouds = $('clouds').checked; prefs.lock = $('lock').checked; globe.cloudAmount.value = prefs.clouds ? 1 : 0; globe.lockToEarth = prefs.lock; save(); };
 $('clouds').addEventListener('change', view); $('lock').addEventListener('change', view); view();
@@ -432,16 +475,30 @@ $('jump').addEventListener('submit', (e) => {
   if (Number.isFinite(t)) { clock.set(t, clock.rate); $('jump').hidden = true; jumped(); }
 });
 addEventListener('keydown', (e) => {
-  if (e.key === 'Escape') { $('jump').hidden = true; setPicking(false); }
+  if (e.key === 'Escape') { if (picking || !$('jump').hidden) { $('jump').hidden = true; setPicking(false); } else closeCloseup(); }
   if (e.target.closest('input, button, summary')) return;
   if (e.key === ' ') { e.preventDefault(); clock.set(clock.now(), clock.rate ? 0 : 1); renderRates(); tick(); }
   if (e.key === '/') { e.preventDefault(); $('q').focus(); }
 });
 
-let down = null, moveQueued = false;
+let down = null, last = null, moveQueued = false;
 const canvas = $('globe');
-canvas.addEventListener('pointerdown', (e) => { down = [e.offsetX, e.offsetY]; globe.fly = null; });
-canvas.addEventListener('wheel', () => { globe.fly = null; }, { passive: true });
+canvas.addEventListener('pointerdown', (e) => { down = [e.offsetX, e.offsetY]; last = down; globe.fly = null; if (globe.closeup.active) canvas.setPointerCapture(e.pointerId); });
+canvas.addEventListener('wheel', (e) => {
+  if (globe.closeup.active) {
+    e.preventDefault(); e.stopImmediatePropagation();
+    if (!globe.closeup.zoom(e.deltaY)) closeCloseup();
+    return;
+  }
+  globe.fly = null;
+  // Zooming in on the selected satellite carries on into its close-up.
+  if (e.deltaY < 0 && sats[selected]?.model && globe.nearSelected(e.offsetX, e.offsetY)) { e.preventDefault(); e.stopImmediatePropagation(); openCloseup(); }
+}, { capture: true, passive: false });
+canvas.addEventListener('dblclick', (e) => {
+  if (picking || globe.closeup.active) return;
+  const i = globe.pickSatellite(e.offsetX, e.offsetY);
+  if (i >= 0) { if (i !== selected) select(i); openCloseup(); }
+});
 canvas.addEventListener('pointerup', (e) => {
   const still = down && Math.hypot(e.offsetX - down[0], e.offsetY - down[1]) < 5;
   down = null;
@@ -451,11 +508,13 @@ canvas.addEventListener('pointerup', (e) => {
     if (g) setHome({ name: `${coord(g.lat, 'N', 'S')}, ${coord(g.lon, 'E', 'W')}`, lat: g.lat, lon: g.lon });
     return;
   }
+  if (globe.closeup.active) return;
   const i = globe.pickSatellite(e.offsetX, e.offsetY);
-  if (i >= 0) select(i);
+  if (i >= 0 && i !== selected) select(i);
 });
 canvas.addEventListener('pointermove', (e) => {
-  if (down || moveQueued) return;
+  if (down && globe.closeup.active) { globe.closeup.drag(e.offsetX - last[0], e.offsetY - last[1]); last = [e.offsetX, e.offsetY]; }
+  if (down || moveQueued || globe.closeup.active) return;
   moveQueued = true;
   const { offsetX: x, offsetY: y } = e;
   setTimeout(() => { moveQueued = false; hovered = picking ? -1 : globe.pickSatellite(x, y); $('stage').classList.toggle('hovering', hovered >= 0); }, 40);

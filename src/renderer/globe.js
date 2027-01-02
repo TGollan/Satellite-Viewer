@@ -2,7 +2,8 @@
 // World axes: x = inertial x, y = inertial z (north), z = -inertial y. One unit = one Earth radius.
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { EARTH_RADIUS_KM as R, sunDirection, gmstAt } from '../shared/orbits.js';
+import { EARTH_RADIUS_KM as R, sunDirection, gmstAt, isSunlit } from '../shared/orbits.js';
+import { Closeup } from './closeup.js';
 
 const FLATTEN = 6356.752 / 6378.137;
 const MU = 398600.4418;
@@ -119,6 +120,8 @@ export class Globe {
     this.lockToEarth = false;
     this.follow = false;
     this.selected = -1;
+    this.closeup = new Closeup(this.renderer);
+    this.hidden = new Set(); // dots replaced by the close-up model
     this.#buildEarth();
     this.#buildSky();
     this.#buildMarkers();
@@ -197,6 +200,7 @@ export class Globe {
   }
 
   setSatellites(meta) {
+    this.leaveCloseup();
     if (this.sats) { this.scene.remove(this.sats); this.sats.geometry.dispose(); this.sats.material.dispose(); }
     this.n = meta.length;
     const g = new THREE.BufferGeometry();
@@ -224,7 +228,9 @@ export class Globe {
       if (!v) { c.set(colors[i]); cache.set(colors[i], v = [c.r, c.g, c.b]); }
       this.aTint.array.set(v, i * 3);
     }
+    this.sizes = sizes;
     this.aSize.array.set(sizes);
+    for (const i of this.hidden) this.aSize.array[i] = 0;
     this.aTint.needsUpdate = this.aSize.needsUpdate = true;
   }
 
@@ -271,7 +277,52 @@ export class Globe {
     if (loc) surfacePoint(loc.lat, loc.lon, 1.002, this.home.position);
   }
 
+  /** Ride along with a satellite. Resolves false if it was left before the model arrived. */
+  async enterCloseup(i, info) {
+    const s = this.#worldState(i);
+    if (!s) return false;
+    const seen = this.project(i);
+    this.fly = null;
+    this.#blendFrom();
+    this.controls.enabled = false;
+    // Dots for other parts of the same craft (the station has five) would sit inside the model.
+    const here = this.positionKm(i), p = new THREE.Vector3();
+    this.hidden = new Set([i]);
+    for (let j = 0; j < this.n; j++) if (this.positionKm(j, p) && p.distanceTo(here) < 3) this.hidden.add(j);
+    const ready = await this.closeup.enter(info, { ...s, sun: this.sun.value, from: seen ? this.camera.position.clone().sub(s.sat) : null });
+    if (ready) this.#applySizes();
+    return ready;
+  }
+
+  leaveCloseup() {
+    if (!this.closeup.active) return;
+    this.#blendFrom();
+    this.closeup.leave();
+    this.controls.enabled = true;
+    this.hidden.clear();
+    this.#applySizes();
+    this.lastDir = null;
+  }
+
+  #applySizes() {
+    if (!this.sizes || this.sizes.length !== this.n) return;
+    this.aSize.array.set(this.sizes);
+    for (const i of this.hidden) this.aSize.array[i] = 0;
+    this.aSize.needsUpdate = true;
+  }
+
+  // Turn smoothly from the current direction of view to whatever the next camera mode wants.
+  #blendFrom() { this.blend = { q: this.camera.quaternion.clone(), start: performance.now(), ms: 900 }; }
+
+  #worldState(i) {
+    const p = this.positionKm(i);
+    if (!p) return null;
+    const v = this.aVel.array;
+    return { sat: toWorld(p.x, p.y, p.z), vel: toWorld(v[i * 3], v[i * 3 + 1], v[i * 3 + 2]) };
+  }
+
   select(i) {
+    this.leaveCloseup();
     this.selected = i;
     this.setOrbit(null);
     this.footprint.visible = this.nadir.visible = false;
@@ -310,7 +361,7 @@ export class Globe {
     const s = sunDirection(t);
     this.sun.value.set(s.x, s.z, -s.y);
     const g = gmstAt(t);
-    if (this.gmst !== null && this.lockToEarth && !this.follow) this.#turnCamera(g - this.gmst);
+    if (this.gmst !== null && this.lockToEarth && !this.follow && !this.closeup.active) this.#turnCamera(g - this.gmst);
     this.gmst = g;
     this.earth.rotation.y = g;
     this.dt.value = (t - this.epoch) / 1000;
@@ -319,7 +370,7 @@ export class Globe {
     if (p) {
       const w = toWorld(p.x, p.y, p.z);
       const dir = w.clone().normalize();
-      if (this.follow && this.lastDir && !this.fly) {
+      if (this.follow && this.lastDir && !this.fly && !this.closeup.active) {
         // Keep the satellite at the same place on screen by turning with it.
         const a = new THREE.Spherical().setFromVector3(this.lastDir), b = new THREE.Spherical().setFromVector3(dir);
         const c = new THREE.Spherical().setFromVector3(this.camera.position);
@@ -338,11 +389,24 @@ export class Globe {
       this.camera.position.setFromSpherical(new THREE.Spherical(a.radius + (f.distance - a.radius) * e, Math.min(2.97, Math.max(0.17, a.phi + (b.phi - a.phi) * e)), a.theta + d * e));
       if (k === 1) this.fly = null;
     }
+    const close = this.closeup.active && p;
+    if (this.closeup.active && !p) this.leaveCloseup();
+    if (this.sats) this.sats.material.uniforms.scale.value = this.renderer.getPixelRatio() * (close ? 0.6 : 1);
+    if (close) {
+      const w = this.#worldState(this.selected);
+      this.closeup.update(this.camera, w.sat, w.vel, this.sun.value, isSunlit(p, s), THREE.MathUtils.smoothstep(w.sat.clone().normalize().dot(this.sun.value), -0.25, 0.4));
+    }
     this.controls.rotateSpeed = Math.min(1, 0.12 + (this.camera.position.length() - 1) * 0.28);
-    this.controls.update();
+    if (!close) this.controls.update();
+    if (this.blend) {
+      const k = Math.min(1, (performance.now() - this.blend.start) / this.blend.ms);
+      this.camera.quaternion.slerpQuaternions(this.blend.q, this.camera.quaternion.clone(), k * k * (3 - 2 * k));
+      if (k === 1) this.blend = null;
+    }
     this.home.scale.setScalar(Math.max(0.0012, (this.camera.position.length() - 0.95) * 0.0042));
     this.stars.position.copy(this.camera.position);
     this.renderer.render(this.scene, this.camera);
+    this.closeup.render(this.camera);
   }
 
   #drawFootprint(w, dir) {
@@ -382,6 +446,13 @@ export class Globe {
     out.x = ((w.x + 1) / 2) * this.canvas.clientWidth;
     out.y = ((1 - w.y) / 2) * this.canvas.clientHeight;
     return out;
+  }
+
+  /** True when the camera is close to the selected satellite and it is near the pointer or mid-screen. */
+  nearSelected(x, y) {
+    const s = this.project(this.selected), w = this.#worldState(this.selected);
+    if (!s || this.camera.position.distanceTo(w.sat) > Math.max(1.3, w.sat.length() * 0.45)) return false;
+    return Math.min(Math.hypot(s.x - x, s.y - y), Math.hypot(s.x - this.canvas.clientWidth / 2, s.y - this.canvas.clientHeight / 2)) < 130;
   }
 
   pickSatellite(x, y, radius = 11) {

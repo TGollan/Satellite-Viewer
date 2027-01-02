@@ -33,6 +33,7 @@ p { margin: 0; }
 #filters { padding: 0 14px 12px; border-bottom: 1px solid var(--line); }
 #filters summary { cursor: pointer; color: var(--dim); padding: 2px 0 6px; }
 #filters summary .link { float: right; }
+#filters > .check + .check { margin-top: 5px; }
 .cat { display: grid; grid-template-columns: auto 9px 1fr auto; align-items: center; gap: 9px; padding: 3px 0; cursor: pointer; }
 .cat i { width: 9px; height: 9px; border-radius: 50%; }
 .cat .n { color: var(--dim); font-variant-numeric: tabular-nums; }
@@ -61,6 +62,10 @@ p { margin: 0; }
 #tag { border-color: var(--accent); }
 #tag::before { content: ""; position: absolute; left: -29.5px; top: 50%; width: 13px; height: 13px; margin-top: -7.5px; border: 1.5px solid var(--accent); border-radius: 50%; }
 #notice { position: absolute; top: 14px; left: 50%; transform: translateX(-50%); max-width: 80%; background: var(--raise); border: 1px solid var(--line); border-radius: 6px; padding: 8px 14px; }
+#closebar { position: absolute; top: 14px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 16px; background: #0b0f16ee; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px 8px 14px; width: max-content; max-width: calc(100% - 290px); }
+#closebar b { display: block; font-weight: 600; }
+#closebar span { font-size: 13px; color: var(--dim); }
+#closebar button { flex: none; }
 #notice button { margin-left: 10px; }
 .viewopts { position: absolute; left: 16px; top: 14px; display: grid; gap: 5px; font-size: 13px; color: var(--dim); }
 #time { position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); display: flex; align-items: center; gap: 14px; background: #0b0f16ee; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; max-width: calc(100% - 24px); }
@@ -110,3 +115,5 @@ dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; overflow-
 .sky svg { display: block; width: 210px; margin: 0 auto 6px; }
 .sky p { font-size: 13px; color: var(--dim); margin-bottom: 8px; }
 @media (max-width: 1240px) { body { grid-template-columns: 250px minmax(0, 1fr) 290px; } .rates button { padding: 5px 6px; } #time { gap: 6px; } }
+button.main { background: #24405e; border-color: #4b7199; }
+button.main:hover { border-color: var(--accent); }

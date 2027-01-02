@@ -78,7 +78,8 @@ async function adopt(data) {
   elevations = null; orbitInfo = null; passInfo = null;
   await ask('load', { omm: omms });
   globe.setSatellites(sats);
-  await tick();
+  // A calculation for the old catalogue may still be running, so wait for one that fits this catalogue.
+  for (let i = 0; i < 5 && !elevations; i++) await tick();
   selected = -1;
   renderFilters();
   refresh();
@@ -364,17 +365,15 @@ function renderRates() {
 function jumped() { renderRates(); tick(); if (selected >= 0) { orbitInfo = null; loadOrbit(); loadPasses(); } }
 
 /* ---------- Main loop ---------- */
-let ticking = false;
-async function tick() {
-  if (ticking || !sats.length) return;
-  ticking = true;
+let ticking = null;
+const tick = () => (ticking ??= computeStates().finally(() => { ticking = null; }));
+async function computeStates() {
+  if (!sats.length) return;
   const g = generation;
-  try {
-    // Aim slightly ahead, so the answer is centred on when it will be shown.
-    const t = clock.now() + clock.rate * 40;
-    const r = await ask('tick', { t, observer: prefs.home });
-    if (g === generation && r.el.length === sats.length) { globe.setStates(r); elevations = r.el; }
-  } finally { ticking = false; }
+  // Aim slightly ahead, so the answer is centred on when it will be shown.
+  const t = clock.now() + clock.rate * 40;
+  const r = await ask('tick', { t, observer: prefs.home });
+  if (g === generation && globe.n === sats.length && r.el.length === sats.length) { globe.setStates(r); elevations = r.el; }
 }
 
 let nextTick = 0, nextSlow = 0, nextList = 0;

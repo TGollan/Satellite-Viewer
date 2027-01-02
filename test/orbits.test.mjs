@@ -82,6 +82,6 @@ test('geostationary satellites and six-digit catalogue numbers', () => {
 });
 
 test('names land in the right group', () => {
-  const want = { 'ISS (ZARYA)': 'station', 'CSS (TIANHE)': 'station', 'STARLINK-1008': 'starlink', 'ONEWEB-0012': 'internet', 'KUIPER-00008': 'internet', 'GPS BIIR-2  (PRN 13)': 'nav', 'COSMOS 2456 (730)': 'nav', 'GSAT0101 (GALILEO-PFM)': 'nav', 'GSAT-30': 'comms', 'BEIDOU-3 M1 (C19)': 'nav', 'NOAA 20 (JPSS-1)': 'earth', HST: 'science', 'IRIDIUM 106': 'comms', 'COSMOS 2550': 'other', 'SKYSAT-C1': 'earth' };
+  const want = { 'ISS (ZARYA)': 'station', 'CSS (TIANHE)': 'station', 'STARLINK-1008': 'starlink', 'ONEWEB-0012': 'internet', 'KUIPER-00008': 'internet', 'GPS BIIR-2  (PRN 13)': 'nav', 'COSMOS 2456 (730)': 'nav', 'COSMOS 2433 [GLONASS-M]': 'nav', 'ISS OBJECT YM': 'other', 'GSAT0101 (GALILEO-PFM)': 'nav', 'GSAT-30': 'comms', 'BEIDOU-3 M1 (C19)': 'nav', 'NOAA 20 (JPSS-1)': 'earth', HST: 'science', 'IRIDIUM 106': 'comms', 'COSMOS 2550': 'other', 'SKYSAT-C1': 'earth' };
   for (const [n, c] of Object.entries(want)) assert.equal(categorize(n), c, n);
 });
